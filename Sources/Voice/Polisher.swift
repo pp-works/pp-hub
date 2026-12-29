@@ -93,7 +93,8 @@ enum Polisher {
     /// 常用英文/专名兜底词表：即使 owner 自定义了上下文词，也允许把这几类明显识别错字改对。
     private static let builtinGlossary: [String] = [
         "pp-hub", "pphub", "DSH", "DeepSeek", "tokenhub", "Agent", "GitHub",
-        "AI", "skill", "Excel", "Spring Boot", "Claude Code", "OK"
+        "AI", "skill", "Excel", "Spring Boot", "Claude Code", "OK",
+        "SaaS", "NTA", "PPT", "MFA", "SOP", "API"
     ]
 
     /// 上下文词 + 固定替换表 + 内置专名，去重后保持原写法（提示词里给模型看）。
@@ -263,7 +264,19 @@ enum Polisher {
         if keyA != keyB {
             let rawTokens = asciiTokens(a)
             let candTokens = asciiTokens(b)
-            if candTokens.count < rawTokens.count { return "英文/数字被改动" }
+            if candTokens.count < rawTokens.count {
+                var rawCount: [String: Int] = [:]
+                var candCount: [String: Int] = [:]
+                for tok in rawTokens { rawCount[tok, default: 0] += 1 }
+                for tok in candTokens { candCount[tok, default: 0] += 1 }
+                for (tok, n) in rawCount {
+                    let dropped = n - (candCount[tok] ?? 0)
+                    // 允许丢掉短的口头衬字（如单独的 A / AS）和重复出现的词；词表里的词不能整个删掉
+                    if dropped > 0, (candCount[tok] ?? 0) == 0, glossary.contains(tok) || tok.count > 2 {
+                        return "英文/数字被改动"
+                    }
+                }
+            }
             let rawSet = Set(rawTokens)
             for tok in candTokens where !rawSet.contains(tok) {
                 if !glossary.contains(tok) { return "英文/数字被改动" }
@@ -271,7 +284,7 @@ enum Polisher {
             let d = levenshtein(Array(keyA), Array(keyB))
             // 纯中文原文被改写成含英文词（如「皮皮哈吧」→「pp-hub」）时，新词已在词表里就看全句编辑距离兜底；
             // 原文本来就有英文时，按文本长度给整个英文 key 一个上限（长句可同时纠多个词，短句仍收紧）。
-            let limit = keyA.isEmpty ? keyB.count : max(3, keyA.count * 3 / 4)
+            let limit = keyA.isEmpty ? keyB.count : max(3, max(keyA.count, keyB.count) * 3 / 4)
             if d > limit { return "英文改动过大（编辑距离 \(d)）" }
         }
         // 改动幅度设上限：防止模型顺手改写句子（删口头语/改错字远小于这个距离）
@@ -304,7 +317,17 @@ enum Polisher {
         var t = s
         for w in nonNegationWords { t = t.replacingOccurrences(of: w, with: "") }
         let neg: Set<Character> = ["不", "没", "别", "未", "无", "非", "勿", "莫"]
-        return t.filter { neg.contains($0) }.count
+        var count = 0
+        var last: Character?
+        for ch in t {
+            if neg.contains(ch) {
+                if ch != last { count += 1 }
+                last = ch
+            } else {
+                last = nil
+            }
+        }
+        return count
     }
 
     private static func levenshtein(_ a: [Character], _ b: [Character]) -> Int {
@@ -356,11 +379,12 @@ enum Polisher {
     2. 只使用原文里的信息，不编造、不补充原文没有的事实；保留关键数字、人名、结论、待办。
     3. 不逐句复述，不写开场白/结尾/解释/标题。
     4. 如果内容太少或不构成会议，就输出一条忠于原文的要点。
+    5. 原文里含糊的人名、系统名、环境代号宁可保留原文，不要自行编造或猜新名字。
     """
 
     private static let chunkSystemPrompt = """
     你是会议纪要助手。请把下面这段会议转写提炼为 3 到 6 条中文要点，每条一行、以 "- " 开头。
-    只使用原文信息，不编造，不补充原文没有的事实；保留关键数字、人名、决定与待办；不要解释或标题。
+    只使用原文信息，不编造，不补充原文没有的事实；保留关键数字、人名、决定与待办；原文里含糊的人名、系统名、环境代号保留原文，不要猜新名字；不要解释或标题。
     """
 
     /// 会议要点：短转写一次调用；长转写分块提炼后再合并。失败返回 nil（调用方保留原转写）
@@ -368,8 +392,12 @@ enum Polisher {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let key, !key.isEmpty else { return nil }
         let t0 = Date()
+        let terms = glossary(for: cfg)
+        let termRule = terms.isEmpty ? "" : "\n术语规范：遇到与下列词表发音相近的专名/术语时按词表写法；词表外的名称、环境代号、人名保持原样，不要猜测或改写：\(terms.joined(separator: "、"))"
+        let mainSystem = summarySystemPrompt + termRule
+        let chunkSystem = chunkSystemPrompt + termRule
         if text.count <= 3500 {
-            guard let out = await chat(system: summarySystemPrompt, user: text, cfg: cfg, key: key, maxTokens: 700) else {
+            guard let out = await chat(system: mainSystem, user: text, cfg: cfg, key: key, maxTokens: 700) else {
                 Log.write("summary: 生成失败（保留原转写）")
                 return nil
             }
@@ -390,14 +418,14 @@ enum Polisher {
         if !cur.isEmpty { chunks.append(cur) }
         var notes: [String] = []
         for chunk in chunks {
-            if let out = await chat(system: chunkSystemPrompt, user: chunk, cfg: cfg, key: key, maxTokens: 500) {
+            if let out = await chat(system: chunkSystem, user: chunk, cfg: cfg, key: key, maxTokens: 500) {
                 let c = cleanSummary(out)
                 if !c.isEmpty { notes.append(c) }
             }
         }
         guard !notes.isEmpty else { Log.write("summary: 分块提炼全失败（保留原转写）"); return nil }
         let mergedInput = notes.joined(separator: "\n")
-        if let final = await chat(system: summarySystemPrompt, user: mergedInput, cfg: cfg, key: key, maxTokens: 700) {
+        if let final = await chat(system: mainSystem, user: mergedInput, cfg: cfg, key: key, maxTokens: 700) {
             let clean = cleanSummary(final)
             if !clean.isEmpty {
                 Log.write("summary: 完成 \(Int(Date().timeIntervalSince(t0) * 1000))ms 输入 \(text.count) 字（\(chunks.count) 块）→ 要点 \(clean.count) 字")

@@ -38,6 +38,7 @@ final class MeetingRecorder {
     private var pendingCorrections = 0
     private var polishChain: Task<Void, Never>?
     private var polishKey: String?
+    private var meetingTerms: [String] = []
 
     /// HUD 用的实时信息
     var onLevel: ((Float) -> Void)?
@@ -79,6 +80,7 @@ final class MeetingRecorder {
         recordsLock.unlock()
         polishChain = nil
         polishKey = cfg.polish ? Credentials.tokenHubKey(cfg: cfg) : nil
+        meetingTerms = cfg.polish ? VoiceContext.historyTerms(limit: 8) : []
 
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd HH:mm"
@@ -268,13 +270,23 @@ final class MeetingRecorder {
 
     private func scheduleCorrection(text: String, index: Int) {
         guard let key = polishKey, !key.isEmpty else { return }
+        recordsLock.lock()
+        var previous = ""
+        if index > 0, index - 1 < segmentLines.count {
+            let raw = segmentLines[index - 1].raw
+            previous = corrections[index - 1] ?? raw
+        }
+        let terms = meetingTerms
+        recordsLock.unlock()
+        let context = VoiceContext.meetingSnapshot(previous: previous, historyTerms: terms)
         let prev = polishChain
         recordsLock.lock(); pendingCorrections += 1; recordsLock.unlock()
         polishChain = Task { [weak self] in
             await prev?.value
             guard let self else { return }
             let (out, ok) = await Polisher.polish(text, cfg: self.cfg, key: key,
-                                                  keepEndPeriod: true, source: "meeting")
+                                                  keepEndPeriod: true, source: "meeting",
+                                                  context: context)
             if ok {
                 self.recordsLock.lock()
                 self.corrections[index] = out

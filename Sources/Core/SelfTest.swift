@@ -336,6 +336,9 @@ enum SelfTest {
                 ("现在语音视频还是不准", "现在语音识别还是不准", true),        // 识别里的「别」不是否定
                 ("你给我提供的这个 getap 项目的这个 star 太少了", "你给我提供的这个 GitHub 项目的这个 star 太少了", true),
                 ("我们打算做一个 Airb 助", "我们打算做一个 AI 博主", true),
+                ("以前你是没没有地方去跟进", "以前你没有地方去跟进", true),       // 相邻重复「没」是口头重复
+                ("这个 PPT 就是 AS 随便做的", "这个 PPT 就是随便做的", true),    // 丢掉短衬字 AS
+                ("你就不是说 AI AI人的权限", "你就不是说 AI 人的权限", true),      // 重复的 AI 可以合并成一个
             ]
             var fails: [String] = []
             for (a, b, wantOK) in guardCases {
@@ -514,8 +517,13 @@ enum SelfTest {
             print(block)
             let ok = block.contains("自检应用") && block.contains("我们正在修")
                 && block.contains("的听写链路") && block.contains("GitHub")
-            print(ok ? "✅ 上下文提示组装通过" : "❌ 上下文提示组装失败")
-            return ok ? 0 : 1
+            let meetingSnap = VoiceContext.meetingSnapshot(previous: "上一段讨论漏洞库和跟进单", historyTerms: ["漏洞库"])
+            let meetingBlock = VoiceContext.promptBlock(meetingSnap)
+            print(meetingBlock)
+            let meetingOK = meetingBlock.contains("会议记录") && meetingBlock.contains("上一段讨论漏洞库和跟进单")
+                && meetingBlock.contains("漏洞库")
+            print(ok && meetingOK ? "✅ 上下文提示组装通过（含会议上一段）" : "❌ 上下文提示组装失败")
+            return (ok && meetingOK) ? 0 : 1
 
         default:
             print("未知自检项 \(args[2])")

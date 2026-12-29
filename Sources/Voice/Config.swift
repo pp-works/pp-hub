@@ -25,7 +25,9 @@ struct Config: Codable {
     var contextualStrings: [String] = [
         "pp-hub", "pphub", "DSH", "DeepSeek", "tokenhub", "甄云", "choerodon", "天工",
         "小红书", "抖音", "飞书", "Spring Boot", "Claude Code", "藏宝阁", "梦幻西游",
-        "企业微信", "Agent", "GitHub", "AI", "skill", "Excel"
+        "企业微信", "Agent", "GitHub", "AI", "skill", "Excel",
+        "漏洞库", "漏洞编号", "整改项", "跟进单", "提交校验", "安全部", "盘古",
+        "NTA", "SaaS", "PPT", "MFA", "SOP"
     ]
     /// 凭据文件（按 `<KEY>` 行读取 API key，YAML 风格）
     var credentialsPath: String = "~/.dsh/.credentials.yaml"

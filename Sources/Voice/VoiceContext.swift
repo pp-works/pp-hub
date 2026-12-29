@@ -55,6 +55,12 @@ enum VoiceContext {
         return "输入上下文：\n" + lines.joined(separator: "\n") + "\n\n"
     }
 
+    /// 会议场景没有光标；用上一段会议转写当「前文」，帮助模型把术语和代词接上。
+    static func meetingSnapshot(previous: String, historyTerms: [String] = []) -> Snapshot {
+        let before = compact(previous, limit: maxBefore, suffix: true)
+        return Snapshot(app: "会议记录", role: "meeting", before: before, after: "", historyTerms: historyTerms)
+    }
+
     /// 从本机 polish-log 的已接受候选里取高频英文写法；不发送整句历史。
     static func historyTerms(limit: Int = 12) -> [String] {
         let url = Config.dir.appendingPathComponent("polish-log.jsonl")
