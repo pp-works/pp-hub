@@ -2,7 +2,7 @@
 
 > owner 2026-12-19 长期授权：**pp-hub 验证通过后自动提交并推送 `master`，不再逐次询问。**
 > 异常（远端有新提交导致非快进、合并冲突、需要强推、远端不可用/鉴权失败）一律停手并报告 owner。
-> 本仓库独立于 pp 主仓库：`github.com/Leowuqunqun/pp-hub`，主分支 `master`。
+> 本仓库独立于 pp 主仓库：`github.com/pp-works/pp-hub`，主分支 `master`。
 
 ## 每次改动后的固定步骤
 

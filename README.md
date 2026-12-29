@@ -20,7 +20,7 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/Leowuqunqun/pp-hub/releases) 下载 `pp-hub-<版本>-macos26-arm64.zip`
+1. 从 [Releases](https://github.com/pp-works/pp-hub/releases) 下载 `pp-hub-<版本>-macos26-arm64.zip`
 2. 解压，把 `pp-hub.app` 拖进 `/Applications`
 3. **首次打开会被 Gatekeeper 拦下**（这个包没有 Apple 开发者证书、未公证）：
 
